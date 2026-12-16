@@ -124,7 +124,7 @@ function home() {
   <section class="hero">
     <div class="en">ULTRA SOUL ARCHIVE</div>
     <div class="big">B'z <b>LIVE</b><br>DATABASE</div>
-    <p style="margin:8px 0 0;color:#ddd">LIVE-GYMからソロ・客演まで。<br>セトリと「あの曲いつ演った？」がすぐわかる非公式アーカイブ。</p>
+    <p style="margin:8px 0 0;color:#ddd">LIVE-GYMからSHOWCASE・フェス・客演まで。<br>セトリと「あの曲いつ演った？」がすぐわかる非公式アーカイブ。</p>
     <div class="hero-stats">
       <div><b>${S.nTours}</b>ツアー・イベント</div>
       <div><b>${S.nShows}</b>公演のセトリ</div>
@@ -185,7 +185,7 @@ function songs() {
   return `<div class="en">SONGS</div><h1 class="pt">曲</h1>
   <p class="sub">タップで演奏記録が見られます。演奏回数は記録されている公演の数です。</p>
   <div class="filters" id="sgf">
-    ${["bz", "tak", "inaba", "cover", "other", "all"].map(g => `<button data-g="${g}" class="${SF.g === g ? "on" : ""}">${g === "all" ? "すべて" : KIND[g]}</button>`).join("")}
+    ${["bz", "cover", "other", "all"].map(g => `<button data-g="${g}" class="${SF.g === g ? "on" : ""}">${g === "all" ? "すべて" : KIND[g]}</button>`).join("")}
   </div>
   <div class="filters">
     <select id="ssort"><option value="year">発売年順</option><option value="count">演奏回数順</option><option value="name">曲名順</option></select>
@@ -271,7 +271,6 @@ let LF = { k: "all", q: "" };
 function lives() {
   return `<div class="en">LIVES</div><h1 class="pt">ライブ</h1>
   <p class="sub">ツアー・イベントごとのセトリ。各公演の「参戦」を押すとマイページに記録されます。</p>
-  <div class="filters" id="lkf">${["all", "bz", "tak", "inaba", "other"].map(k => `<button data-k="${k}" class="${LF.k === k ? "on" : ""}">${k === "all" ? "すべて" : KIND[k]}</button>`).join("")}</div>
   <div class="filters"><input id="lq" placeholder="ツアー名で絞り込み" value="${esc(LF.q)}"></div>
   <div id="llist"></div>`;
 }
@@ -290,7 +289,6 @@ lives.after = () => {
     }
     $("#llist").innerHTML = `<div class="list">${html || '<p class="empty">該当なし</p>'}</div>`;
   };
-  $("#lkf").onclick = e => { const k = e.target.dataset.k; if (!k) return; LF.k = k; document.querySelectorAll("#lkf button").forEach(b => b.classList.toggle("on", b.dataset.k === k)); draw(); };
   $("#lq").oninput = e => { LF.q = e.target.value; draw(); };
   draw();
 };
@@ -372,15 +370,14 @@ live.after = (id, idx) => {
 /* stats */
 function stats() {
   return `<div class="en">STATISTICS</div><h1 class="pt">統計</h1>
-  <div class="filters" id="stf"><button data-b="1" class="${ST.bzOnly ? "on" : ""}">B'zのライブのみ</button><button data-b="0" class="${!ST.bzOnly ? "on" : ""}">ソロ・客演も含む</button></div>
   <div id="stbody"></div>`;
 }
 stats.after = () => {
   const draw = () => {
-    const top = topSongs(ST.bzOnly).slice(0, 50);
+    const top = topSongs(false).slice(0, 50);
     const mx = top[0]?.n || 1;
     const byYear = {};
-    for (const t of DB.tours) if (!t.same_as && (!ST.bzOnly || t.kind === "bz")) byYear[t.year] = (byYear[t.year] || 0) + (t.schedule && t.schedule.length ? t.schedule.length : t.shows.reduce((x, sh) => x + W(sh), 0));
+    for (const t of DB.tours) if (!t.same_as) byYear[t.year] = (byYear[t.year] || 0) + (t.schedule && t.schedule.length ? t.schedule.length : t.shows.reduce((x, sh) => x + W(sh), 0));
     const ys = Object.keys(byYear).map(Number).sort();
     const ym = Math.max(...Object.values(byYear), 1);
     const unplayedSingles = DB.songs.filter(s => s.group === "bz" && s.single && !pc(s.id));
@@ -392,7 +389,6 @@ stats.after = () => {
     <section class="sec"><h2>ライブ未演奏のシングル <span class="en">NEVER PLAYED</span></h2>
       <div class="list">${unplayedSingles.map(s => songRow(s, 0)).join("") || '<p class="empty">なし</p>'}</div></section>`;
   };
-  $("#stf").onclick = e => { const b = e.target.dataset.b; if (b == null) return; ST.bzOnly = b === "1"; save(); document.querySelectorAll("#stf button").forEach(x => x.classList.toggle("on", x.dataset.b === b)); draw(); };
   draw();
 };
 
