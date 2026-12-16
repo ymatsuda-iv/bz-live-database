@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B'z LIVE DATABASE｜B'zのライブ・セトリ非公式アーカイブ</title>
+<meta name="description" content="B'zのLIVE-GYMをはじめ、松本孝弘・稲葉浩志のソロや客演まで、セットリストと楽曲の演奏回数を調べられる非公式ファンアーカイブ。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%23d7182a'/><text x='32' y='45' font-family='Arial Black,Arial' font-weight='900' font-size='30' text-anchor='middle' fill='white'>B'z</text></svg>">
+</head>
+<body>
+<header class="gh">
+  <div class="gh-in">
+    <a href="#/" class="logo"><span class="logo-mark">B'z</span><span class="logo-txt">LIVE DATABASE</span></a>
+    <nav class="gnav">
+      <a href="#/songs" data-nav="songs">曲</a>
+      <a href="#/lives" data-nav="lives">ライブ</a>
+      <a href="#/stats" data-nav="stats">統計</a>
+      <a href="#/my" data-nav="my">マイページ</a>
+    </nav>
+    <button class="theme-btn" id="themeBtn" aria-label="配色切替">◐</button>
+  </div>
+  <div class="search-wrap">
+    <input id="q" type="search" placeholder="曲名・ツアー名で検索" autocomplete="off">
+    <div id="suggest" class="suggest" hidden></div>
+  </div>
+</header>
+<main id="app"><p class="loading">読み込み中…</p></main>
+<footer class="gf">
+  <p class="gf-title">B'z LIVE DATABASE</p>
+  <p>本サイトはファンによる<strong>非公式</strong>サイトであり、B'z・所属事務所・レコード会社とは一切関係ありません。歌詞・ジャケット画像などの著作物は掲載していません。</p>
+  <p>セットリストは <a href="https://bz-imk.main.jp/setlist/setlist.htm" target="_blank" rel="noopener">B'z LIVE-GYM セットリスト（bz-imk.main.jp）</a> の記録をもとに、運営者さまの許可を得て掲載しています。演奏回数は「記録されている公演」を数えたもので、全公演を網羅しているとは限りません。</p>
+  <p class="gf-upd" id="updated"></p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
