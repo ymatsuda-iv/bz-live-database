@@ -43,7 +43,40 @@ function build() {
   S.nSongs = DB.songs.length;
   S.nSongsPlayed = [...I.plays.keys()].length;
 }
+const W = sh => (sh.dates && sh.dates.length) || 1;
+const pc = (id, bzOnly) => plays(id, bzOnly).reduce((a, p) => a + W(p.sh), 0);
 const plays = (id, bzOnly) => (I.plays.get(id) || []).filter(p => !bzOnly || p.t.kind === "bz");
+/* ---------- attendance: [{t: tourId, d: "YYYY-MM-DD"|null, s: showId|null}] ---------- */
+function migrateAtt() {
+  ST.att = (ST.att || []).map(r => {
+    if (typeof r !== "string") return r;
+    const x = I.show.get(r);
+    return { t: x ? x.t.id : +r.split("-")[0], d: x?.sh.date || null, s: r };
+  });
+  save();
+}
+const attKey = r => `${r.t}@${r.d || r.s}`;
+function showForDate(t, d) {
+  if (!d) return null;
+  const hit = t.shows.find(sh => sh.date === d || (sh.dates || []).some(x => x.date === d));
+  if (hit) return hit;
+  return t.shows.length === 1 && !t.shows[0].date ? t.shows[0] : null;
+}
+function resolve(r) {
+  const t = I.tour.get(r.t); if (!t) return null;
+  let sh = r.s ? t.shows.find(x => x.id === r.s) : showForDate(t, r.d);
+  const sc = (t.schedule || []).find(x => x.date === r.d);
+  return { r, t, sh: sh || null, date: r.d || sh?.date || null, venue: sc?.venue || sh?.venue || null };
+}
+const attList = () => ST.att.map(resolve).filter(Boolean);
+const isAtt = (t, d) => ST.att.some(r => r.t === t && r.d === d);
+function setAtt(rec, on) {
+  ST.att = ST.att.filter(r => attKey(r) !== attKey(rec));
+  if (on) ST.att.push(rec);
+  save();
+}
+const showAttended = sh => attList().some(x => x.sh && x.sh.id === sh.id);
+
 const showName = (sh) => sh.date ? `${fmtDate(sh.date)}${sh.venue ? "・" + sh.venue : ""}` : sh.label;
 const fmtDate = d => { const [y, m, dd] = d.split("-").map(Number); const w = "日月火水木金土"[new Date(y, m - 1, dd).getDay()]; return `${y}/${m}/${dd}(${w})`; };
 const tourYear = t => t.year;
@@ -84,7 +117,7 @@ function todaySong() {
 }
 function home() {
   const ts = todaySong();
-  const tp = plays(ts.id).length;
+  const tp = pc(ts.id);
   const latest = DB.tours.filter(t => !t.same_as && t.shows.length).slice(0, 6);
   const mostBz = topSongs(true).slice(0, 5);
   return `
@@ -142,7 +175,7 @@ function songRow(s, n, rank) {
     <span class="n">${n}<small>回</small></span></a>`;
 }
 function topSongs(bzOnly) {
-  return DB.songs.map(s => ({ s, n: plays(s.id, bzOnly).length }))
+  return DB.songs.map(s => ({ s, n: pc(s.id, bzOnly) }))
     .filter(x => x.n > 0 && (!bzOnly || x.s.group === "bz")).sort((a, b) => b.n - a.n);
 }
 
@@ -166,9 +199,9 @@ songs.after = () => {
   const draw = () => {
     let arr = DB.songs.filter(s => SF.g === "all" || s.group === SF.g);
     if (SF.only === "single") arr = arr.filter(s => s.single);
-    if (SF.only === "unplayed") arr = arr.filter(s => !plays(s.id).length);
+    if (SF.only === "unplayed") arr = arr.filter(s => !pc(s.id));
     if (SF.q) { const q = norm(SF.q); arr = arr.filter(s => norm(s.title).includes(q)); }
-    const cnt = s => plays(s.id).length;
+    const cnt = s => pc(s.id);
     let html = "";
     if (SF.sort === "count") arr = [...arr].sort((a, b) => cnt(b) - cnt(a));
     if (SF.sort === "name") arr = [...arr].sort((a, b) => a.title.localeCompare(b.title, "ja"));
@@ -210,13 +243,13 @@ function song(id) {
   // tours grouped
   const byTour = new Map();
   for (const p of ps) { if (!byTour.has(p.t.id)) byTour.set(p.t.id, { t: p.t, shows: [] }); byTour.get(p.t.id).shows.push(p.sh); }
-  const mine = ps.filter(p => ST.att.includes(p.sh.id)).length;
+  const mine = attList().filter(x => x.sh && ps.some(p => p.sh.id === x.sh.id)).length;
   const q = encodeURIComponent(`B'z ${s.title}`);
   return `<div class="en">SONG</div>
   <h1 class="pt">${esc(s.title)}</h1>
   <p class="sub">${kindChip(s.group)} ${s.single ? '<span class="chip single">シングル</span>' : ""} ${s.year ? s.year + "年" : ""}</p>
   <div class="grid" style="margin-top:14px">
-    <div class="card"><div class="sub">ライブでの演奏記録</div><div class="bigcount">${ps.length}<small style="font-size:18px">公演</small></div>
+    <div class="card"><div class="sub">ライブでの演奏記録</div><div class="bigcount">${pc(s.id)}<small style="font-size:18px">公演</small></div>
       <div class="sub">${byTour.size}ツアー・イベント${mine ? `／あなたは <b>${mine}</b> 回聴いています` : ""}</div></div>
     <div class="card"><dl class="kv">
       <dt>初演奏(記録)</dt><dd>${ps.length ? `<a href="#/live/${ps[ps.length - 1].t.id}">${esc(ps[ps.length - 1].t.title)}</a>` : "—"}</dd>
@@ -226,7 +259,7 @@ function song(id) {
   </div>
   ${bars ? `<section class="sec"><h2>年ごとの演奏回数 <span class="en">BY YEAR</span></h2><div class="card"><div class="yearbars">${bars}</div></div></section>` : ""}
   <section class="sec"><h2>演奏されたライブ <span class="en">PERFORMED AT</span></h2>
-    ${byTour.size ? `<div class="list">${[...byTour.values()].map(({ t, shows }) => `<a class="row" href="#/live/${t.id}"><span class="main"><span class="t">${esc(t.title)}</span><span class="m"> ${t.year}年 ${kindChip(t.kind)}　${shows.map(x => esc(showName(x))).join("・")}</span></span><span class="n">${shows.length}<small>回</small></span></a>`).join("")}</div>` : `<p class="empty">ライブでの演奏記録はありません</p>`}
+    ${byTour.size ? `<div class="list">${[...byTour.values()].map(({ t, shows }) => `<a class="row" href="#/live/${t.id}"><span class="main"><span class="t">${esc(t.title)}</span><span class="m"> ${t.year}年 ${kindChip(t.kind)}　${shows.map(x => esc(showName(x))).join("・")}</span></span><span class="n">${shows.reduce((a, x) => a + W(x), 0)}<small>回</small></span></a>`).join("")}</div>` : `<p class="empty">ライブでの演奏記録はありません</p>`}
   </section>
   <section class="sec"><h2>聴く・調べる <span class="en">LINKS</span></h2>
     <div class="links"><a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">YouTubeで探す ↗</a><a href="https://www.uta-net.com/search/?Keyword=${encodeURIComponent(s.title)}&Aselect=2&Bselect=3" target="_blank" rel="noopener">歌ネットで歌詞を見る ↗</a></div>
@@ -251,7 +284,7 @@ lives.after = () => {
       if (t.year !== y) { html += `<div class="yearhead">${t.year}</div>`; y = t.year; }
       const tt = t.same_as ? I.tour.get(t.same_as) : t;
       const n = tt.shows.length;
-      const att = tt.shows.filter(sh => ST.att.includes(sh.id)).length;
+      const att = ST.att.filter(r => r.t === tt.id).length;
       html += `<a class="row" href="#/live/${tt.id}"><span class="main"><span class="t">${esc(t.title)}</span>
         <span class="m"> ${kindChip(t.kind)} ${n ? `セトリ${n}公演` : "セトリ未記録"}${t.same_as ? "（前年から継続）" : ""}${att ? ` ・<b style="color:var(--red2)">参戦${att}</b>` : ""}</span></span></a>`;
     }
@@ -268,7 +301,7 @@ function live(id, idx) {
   if (!t) return `<p class="empty">ライブが見つかりません</p>`;
   const i = Math.min(Math.max((+idx || 1) - 1, 0), Math.max(t.shows.length - 1, 0));
   const sh = t.shows[i];
-  const tabs = t.shows.length > 1 ? `<div class="tabs">${t.shows.map((x, k) => `<button data-i="${k + 1}" class="${k === i ? "on" : ""} ${ST.att.includes(x.id) ? "att" : ""}">${esc(x.label)}${x.date ? `<small>${fmtDate(x.date)}</small>` : ""}</button>`).join("")}</div>` : "";
+  const tabs = t.shows.length > 1 ? `<div class="tabs">${t.shows.map((x, k) => `<button data-i="${k + 1}" class="${k === i ? "on" : ""} ${showAttended(x) ? "att" : ""}">${esc(x.label)}${x.date ? `<small>${fmtDate(x.date)}</small>` : ""}</button>`).join("")}</div>` : "";
   let body = "";
   if (sh) {
     let enc = false;
@@ -278,38 +311,63 @@ function live(id, idx) {
         return `<li class="o ${isEnc ? "enc" : ""}">${esc(it.title)}</li>`;
       }
       const ids = it.songs || [];
-      const n = ids.length ? plays(ids[0]).length : 0;
+      const n = ids.length ? pc(ids[0]) : 0;
       const link = ids.length ? `<a href="#/song/${ids[0]}">${esc(it.title)}</a>` : esc(it.title);
       return `<li><span class="no">${String(it.no).padStart(2, "0")}</span><span>${link}${it.rare ? '<span class="rare">日替わり</span>' : ""}</span>${ids.length ? `<span class="cnt">通算${n}回</span>` : ""}</li>`;
     }).join("")}</ol>`;
   }
-  const on = sh && ST.att.includes(sh.id);
   const nSongs = sh ? sh.items.filter(x => x.kind === "song").length : 0;
+  let when = "";
+  if (sh) {
+    if (sh.date) when = fmtDate(sh.date) + (sh.venue ? "・" + esc(sh.venue) : "");
+    else if (sh.dates && sh.dates.length) when = `このセトリの公演：${sh.dates.length}公演（${sh.dates.slice(0, 3).map(x => fmtDate(x.date)).join("、")}${sh.dates.length > 3 ? " ほか" : ""}）`;
+    else if (sh.note) when = esc(sh.note.replace(/^複数公演に該当\(セットリスト共通\):\s*/, "").replace(/。?セットリストのパターン.*$/, ""));
+  }
+  const sched = t.schedule || [];
+  const pats = t.shows.length > 1 ? t.shows : [];
+  const schedHtml = sched.length ? `<section class="sec"><h2>公演日程・参戦登録 <span class="en">SCHEDULE</span></h2>
+    <p class="sub">行ったライブの「参戦」を押してください。その日のセトリでマイページの「聴けた曲」が集計されます。</p>
+    <div class="list">${sched.map(x => {
+      const on = isAtt(t.id, x.date);
+      const rec = ST.att.find(r => r.t === t.id && r.d === x.date);
+      const auto = showForDate(t, x.date);
+      let pat = "";
+      if (auto) pat = pats.length ? `<span class="chip k-${t.kind}">${esc(auto.label)}</span>` : "";
+      else if (pats.length && on) pat = `<select class="patsel" data-d="${x.date}"><option value="">セトリ：不明</option>${pats.map(p => `<option value="${p.id}" ${rec && rec.s === p.id ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select>`;
+      else if (pats.length) pat = `<span class="sub">パターン不明</span>`;
+      return `<div class="row"><span class="main"><span class="t">${fmtDate(x.date)}</span><span class="m"> ${esc(x.venue || "")}${x.city ? `（${esc(x.city)}）` : ""} ${pat}</span></span>
+        <button class="attend ${on ? "on" : ""}" data-att="${x.date}" style="padding:5px 12px;font-size:13px">${on ? "✓ 参戦" : "参戦"}</button></div>`;
+    }).join("")}</div>${t.sched_note ? `<p class="sub">${esc(t.sched_note)}</p>` : ""}</section>` : "";
+  const on = sh && showAttended(sh);
   return `<div class="en">LIVE</div>
-  <p class="sub">${t.year}年 ${kindChip(t.kind)}</p>
+  <p class="sub">${t.year}年 ${kindChip(t.kind)}${sched.length ? `　${fmtDate(sched[0].date)}〜${fmtDate(sched[sched.length - 1].date)}・全${sched.length}公演` : ""}</p>
   <h1 class="pt">${esc(t.title)}</h1>
   ${tabs}
   ${sh ? `<div class="card" style="margin-top:12px">
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
-      <div><div style="font-weight:900;font-size:17px">${esc(sh.label)}</div><div class="sub">${sh.date ? fmtDate(sh.date) : "日付調査中"}${sh.venue ? "・" + esc(sh.venue) : ""}　セトリ ${nSongs}曲</div></div>
-      <button class="attend ${on ? "on" : ""}" id="attBtn">${on ? "✓ 参戦済み" : "🎫 この公演に参戦"}</button>
+      <div><div style="font-weight:900;font-size:17px">${esc(sh.label)}</div><div class="sub">${when || "日付不明"}　セトリ ${nSongs}曲</div></div>
+      ${sched.length ? (on ? `<span class="chip k-bz">✓ 参戦済み</span>` : "") : `<button class="attend ${on ? "on" : ""}" id="attBtn">${on ? "✓ 参戦済み" : "🎫 この公演に参戦"}</button>`}
     </div>
     <div style="margin-top:10px">${body}</div></div>` : `<p class="empty">この公演のセトリは記録されていません</p>`}
+  ${schedHtml}
   ${t.note ? `<section class="sec"><h2>メモ <span class="en">NOTE</span></h2><div class="card note">${esc(t.note)}</div></section>` : ""}
-  <p class="sub" style="margin-top:20px">※「日替わり」は公演によって曲が入れ替わった枠です。</p>`;
+  <p class="sub" style="margin-top:20px">※「日替わり」は公演によって曲が入れ替わった枠です。日付は元サイトの解説・Wikipedia等をもとに整理しています。</p>`;
 }
 live.after = (id, idx) => {
   const t = I.tour.get(+id); if (!t) return;
+  const rerender = () => { const y = scrollY; route.keepScroll = true; route(); scrollTo(0, y); };
   document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { route.keepScroll = true; location.hash = `#/live/${t.id}/${b.dataset.i}`; });
+  document.querySelectorAll("[data-att]").forEach(b => b.onclick = () => {
+    const d = b.dataset.att; setAtt({ t: t.id, d, s: null }, !isAtt(t.id, d)); rerender();
+  });
+  document.querySelectorAll(".patsel").forEach(sel => sel.onchange = () => {
+    setAtt({ t: t.id, d: sel.dataset.d, s: sel.value || null }, true); rerender();
+  });
   const btn = $("#attBtn"); if (!btn) return;
   const i = Math.min(Math.max((+idx || 1) - 1, 0), t.shows.length - 1);
-  btn.onclick = () => { toggleAtt(t.shows[i].id); route.keepScroll = true; route(); };
+  const sh = t.shows[i];
+  btn.onclick = () => { setAtt({ t: t.id, d: sh.date || null, s: sh.id }, !showAttended(sh)); rerender(); };
 };
-function toggleAtt(id) {
-  const k = ST.att.indexOf(id);
-  if (k >= 0) ST.att.splice(k, 1); else ST.att.push(id);
-  save();
-}
 
 /* stats */
 function stats() {
@@ -322,14 +380,14 @@ stats.after = () => {
     const top = topSongs(ST.bzOnly).slice(0, 50);
     const mx = top[0]?.n || 1;
     const byYear = {};
-    for (const t of DB.tours) if (!t.same_as && (!ST.bzOnly || t.kind === "bz")) byYear[t.year] = (byYear[t.year] || 0) + t.shows.length;
+    for (const t of DB.tours) if (!t.same_as && (!ST.bzOnly || t.kind === "bz")) byYear[t.year] = (byYear[t.year] || 0) + (t.schedule && t.schedule.length ? t.schedule.length : t.shows.reduce((x, sh) => x + W(sh), 0));
     const ys = Object.keys(byYear).map(Number).sort();
     const ym = Math.max(...Object.values(byYear), 1);
-    const unplayedSingles = DB.songs.filter(s => s.group === "bz" && s.single && !plays(s.id).length);
+    const unplayedSingles = DB.songs.filter(s => s.group === "bz" && s.single && !pc(s.id));
     $("#stbody").innerHTML = `
     <section class="sec"><h2>ライブでよく演奏される曲 <span class="en">TOP 50</span></h2>
       <div class="list">${top.map((x, i) => `<a class="row" href="#/song/${x.s.id}"><span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span><span class="main"><span class="t">${esc(x.s.title)}</span><div class="bar" style="width:${x.n / mx * 100}%"></div></span><span class="n">${x.n}<small>回</small></span></a>`).join("")}</div></section>
-    <section class="sec"><h2>年ごとの記録公演数 <span class="en">SHOWS BY YEAR</span></h2>
+    <section class="sec"><h2>年ごとの公演数 <span class="en">SHOWS BY YEAR</span></h2>
       <div class="card"><div class="yearbars">${ys.map(y => `<div class="yb" title="${y}年 ${byYear[y]}公演"><i style="height:${byYear[y] / ym * 100}%"></i><span>${String(y).slice(2)}</span></div>`).join("")}</div></div></section>
     <section class="sec"><h2>ライブ未演奏のシングル <span class="en">NEVER PLAYED</span></h2>
       <div class="list">${unplayedSingles.map(s => songRow(s, 0)).join("") || '<p class="empty">なし</p>'}</div></section>`;
@@ -341,8 +399,8 @@ stats.after = () => {
 /* mypage */
 function heardSongs(bzOnly) {
   const set = new Map();
-  for (const id of ST.att) {
-    const x = I.show.get(id); if (!x) continue;
+  for (const x of attList()) {
+    if (!x.sh) continue;
     for (const it of x.sh.items) for (const sid of it.songs || []) {
       const s = I.song.get(sid);
       if (bzOnly && s.group !== "bz") continue;
@@ -352,13 +410,12 @@ function heardSongs(bzOnly) {
   return set;
 }
 function mypage() {
-  const shows = ST.att.map(id => I.show.get(id)).filter(Boolean)
-    .sort((a, b) => (b.sh.date || String(b.t.year)).localeCompare(a.sh.date || String(a.t.year)));
+  const shows = attList().sort((a, b) => (b.date || String(b.t.year)).localeCompare(a.date || String(a.t.year)));
   const heard = heardSongs(false);
   const heardBz = heardSongs(true);
-  const bzPlayed = DB.songs.filter(s => s.group === "bz" && plays(s.id).length).length;
+  const bzPlayed = DB.songs.filter(s => s.group === "bz" && pc(s.id)).length;
   const rate = bzPlayed ? Math.round(heardBz.size / bzPlayed * 1000) / 10 : 0;
-  const venues = new Set(shows.map(x => x.sh.venue).filter(Boolean));
+  const venues = new Set(shows.map(x => x.venue).filter(Boolean));
   const list = [...heard.entries()].sort((a, b) => b[1] - a[1]);
   return `<div class="en">MY LIVE-GYM</div><h1 class="pt">マイページ</h1>
   <p class="sub">参戦記録はこの端末のブラウザに保存されます。機種変更などの時は下の「引き継ぎコード」を使ってください。</p>
@@ -371,7 +428,7 @@ function mypage() {
   <div class="card" style="margin-top:12px"><div class="sub">回収率</div><div class="meter"><i style="width:${rate}%"></i></div></div>
 
   <section class="sec"><h2>参戦したライブ <span class="en">ATTENDED</span></h2>
-    ${shows.length ? `<div class="list">${shows.map(({ t, sh }) => `<a class="row" href="#/live/${t.id}/${t.shows.indexOf(sh) + 1}"><span class="main"><span class="t">${esc(t.title)}</span><span class="m"> ${t.year}年 ${kindChip(t.kind)} ${esc(showName(sh))}</span></span></a>`).join("")}</div>`
+    ${shows.length ? `<div class="list">${shows.map(({ t, sh, date, venue }) => `<a class="row" href="#/live/${t.id}${sh ? "/" + (t.shows.indexOf(sh) + 1) : ""}"><span class="main"><span class="t">${esc(t.title)}</span><span class="m"> ${date ? fmtDate(date) : t.year + "年"} ${esc(venue || "")} ${kindChip(t.kind)} ${sh ? (t.shows.length > 1 ? "セトリ:" + esc(sh.label) : "") : '<span style="color:var(--gold)">セトリ未選択</span>'}</span></span></a>`).join("")}</div>`
       : `<p class="empty">まだ参戦記録がありません。<a href="#/lives" style="color:var(--red2)">ライブ一覧</a>から公演を開いて「参戦」を押してください。</p>`}
   </section>
 
@@ -398,7 +455,9 @@ mypage.after = () => {
   $("#impBtn").onclick = () => {
     try {
       const arr = JSON.parse(decodeURIComponent(escape(atob($("#syncIn").value.trim().replace(/^BZDB1:/, "")))));
-      let n = 0; for (const id of arr) if (!ST.att.includes(id)) { ST.att.push(id); n++; }
+      const before = ST.att.length; ST.att = ST.att.concat(arr); migrateAtt();
+      const seen = new Set(); ST.att = ST.att.filter(r => !seen.has(attKey(r)) && seen.add(attKey(r)));
+      const n = ST.att.length - before; save();
       save(); alert(`${n}公演を追加しました`); route();
     } catch { alert("コードを読み込めませんでした"); }
   };
@@ -413,7 +472,7 @@ function setupSearch() {
     const v = norm(q.value);
     if (!v) { box.hidden = true; return; }
     const ss = DB.songs.filter(s => norm(s.title).includes(v)).slice(0, 8)
-      .map(s => `<a href="#/song/${s.id}"><span>${esc(s.title)}</span><small>曲・${plays(s.id).length}回</small></a>`);
+      .map(s => `<a href="#/song/${s.id}"><span>${esc(s.title)}</span><small>曲・${pc(s.id)}回</small></a>`);
     const ts = DB.tours.filter(t => !t.same_as && norm(t.title).includes(v)).slice(0, 6)
       .map(t => `<a href="#/live/${t.id}"><span>${esc(t.title)}</span><small>ライブ・${t.year}</small></a>`);
     box.innerHTML = [...ss, ...ts].join("") || `<div class="empty">見つかりません</div>`;
@@ -425,7 +484,7 @@ function setupSearch() {
 
 /* ---------- boot ---------- */
 fetch("data/db.json").then(r => r.json()).then(d => {
-  DB = d; build(); setupSearch(); route();
+  DB = d; build(); migrateAtt(); setupSearch(); route();
   if (DB.updated) $("#updated").textContent = "データ最終更新: " + DB.updated;
 }).catch(e => { $("#app").innerHTML = `<p class="empty">データを読み込めませんでした (${esc(e.message)})</p>`; });
 
